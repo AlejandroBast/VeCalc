@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VeCalc · Inspector de curvas</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <style>
+    :root { color-scheme:dark; --fondo:#101114; --panel:#181b20; --borde:#343a42; --texto:#edf2f5; --suave:#afb9c2; --cian:#22d3ee }
+    * { box-sizing:border-box } [hidden] { display:none !important }
+    body { margin:0; background:var(--fondo); color:var(--texto); font:15px/1.5 Inter,"Segoe UI",sans-serif }
+    main, header { max-width:1400px; margin:auto; padding:0 clamp(16px,4vw,64px) }
+    header, .marca, .acciones, .cabecera, .zoom, .pie, .opciones { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+    header { min-height:92px; justify-content:space-between; padding-top:14px; padding-bottom:14px }
+    .marca img { width:44px; height:44px } h1, h2, p { margin:0 }
+    h1 { font-size:25px; line-height:1.1; letter-spacing:-1px } .marca p, .nota, .pie, .opciones, #estado { font-size:13px; color:var(--suave) }
+    button, select { font:inherit; color:var(--texto); border:1px solid var(--borde); border-radius:6px; background:#22272d; padding:7px 12px }
+    button { cursor:pointer } button:hover:enabled, select:hover { border-color:#78858e }
+    button:focus-visible, select:focus-visible, canvas:focus-visible, input:focus-visible { outline:2px solid var(--cian); outline-offset:3px }
+    button:disabled { opacity:.45; cursor:default } .primario { background:var(--cian); border-color:var(--cian); color:#05252b; font-weight:650 }
+    .espacio { display:grid; grid-template-columns:minmax(0,1fr) minmax(275px,330px); gap:16px; align-items:start }
+    .panel { min-width:0; background:var(--panel); border:1px solid var(--borde); border-radius:10px; overflow:hidden }
+    .cabecera { justify-content:space-between; min-height:63px; padding:11px 16px; border-bottom:1px solid var(--borde) }
+    h2 { font-size:16px; font-weight:650 } .zoom { gap:4px; font-size:13px } .zoom button { min-width:32px; padding:4px 8px }
+    #porcentaje { min-width:44px; text-align:center; font-variant-numeric:tabular-nums }
+    .lienzo { position:relative; height:clamp(390px,65vh,700px); background:#11161a }
+    canvas { display:block; width:100%; height:100%; touch-action:none; cursor:crosshair }
+    #globo { position:absolute; pointer-events:none; max-width:min(300px,90%); padding:7px 10px; border:1px solid #4399a5; border-radius:5px; background:#101b20f5; color:#d0faff; font:12px/1.45 Consolas,monospace; white-space:pre-line; overflow-wrap:anywhere }
+    .pie { padding:12px 16px; justify-content:space-between; border-top:1px solid var(--borde) }
+    .opciones { padding:0 0 0 1px; gap:14px } .opciones label { cursor:pointer } input { accent-color:var(--cian); vertical-align:middle }
+    .interior { padding:16px; display:grid; gap:16px } select { width:100%; font-size:14px }
+    label[for="selector"] { display:block; margin-bottom:5px; font-size:13px; color:var(--suave) }
+    .ecuacion { background:#112329; border-left:3px solid var(--cian); padding:11px 12px; color:#c6f8ff }
+    .formula { font:15px/1.55 Consolas,"Courier New",monospace; white-space:pre-line; overflow-wrap:anywhere }
+    dl { margin:0 } dl>div { padding:7px 0; border-bottom:1px solid #2a3037 }
+    dt { color:var(--suave); font-size:12px } dd { margin:1px 0 0; white-space:pre-line; overflow-wrap:anywhere }
+    .interior .acciones { gap:7px } .interior button { font-size:13px } #estado { min-height:38px; margin:12px 1px }
+    #estado[data-error="si"] { color:#ffb8a7 } #nombre { overflow-wrap:anywhere }
+    @media(max-width:820px) { .espacio { grid-template-columns:1fr } .lienzo { height:clamp(320px,55vh,500px) } header { gap:16px } }
+    @media(max-width:460px) { header { align-items:flex-start } .cabecera { padding:10px } .pie { align-items:flex-start; gap:8px } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="marca"><img src="/assets/icon.svg" alt=""><div><h1>VeCalc</h1><p>Inspector de curvas</p></div></div>
+    <div class="acciones">
+      <button id="ejemplo">Cargar ejemplo</button><button class="primario" id="abrir">Abrir imagen</button>
+      <input type="file" id="archivo" accept=".svg,.png,.jpg,.jpeg" hidden>
+    </div>
+  </header>
+  <main>
+    <div class="espacio">
+      <section class="panel" aria-label="Plano cartesiano">
+        <div class="cabecera">
+          <div><h2>Plano cartesiano</h2><p id="nombre" class="nota">SVG · PNG · JPG</p></div>
+          <div class="zoom">
+            <button id="alejar" aria-label="Alejar">−</button><span id="porcentaje">100 %</span>
+            <button id="acercar" aria-label="Acercar">+</button><button id="ajustar">Ajustar</button>
+          </div>
+        </div>
+        <div class="lienzo">
+          <canvas id="plano" tabindex="0" aria-label="Plano interactivo. También puedes elegir un tramo en el inspector."></canvas>
+          <div id="globo" hidden></div>
+        </div>
+        <div class="pie">
+          <div class="opciones">
+            <label><input type="checkbox" id="cuadricula" checked> Cuadrícula</label>
+            <label><input type="checkbox" id="tangente" checked> Tangente</label>
+            <label id="opcionOriginal" hidden><input type="checkbox" id="original" checked> Imagen original</label>
+          </div>
+          <span id="unidad"></span>
+        </div>
+      </section>
+      <aside class="panel">
+        <div class="cabecera"><h2>Inspector matemático</h2></div>
+        <div class="interior">
+          <div><label for="selector">Tramo</label><select id="selector"><option value="">Seguir el cursor</option></select></div>
+          <p class="nota" id="ayuda">Pasa el cursor por un contorno para ver su ecuación. Haz clic para fijar el punto o arrastra para mover el plano.</p>
+          <div id="ficha" hidden>
+            <div class="ecuacion"><div class="formula" id="ecuacion"></div></div>
+            <dl>
+              <div><dt>Modelo</dt><dd id="modelo"></dd></div>
+              <div><dt>Dominio</dt><dd id="dominio"></dd></div>
+              <div><dt>Punto (x, y)</dt><dd id="coordenadas"></dd></div>
+              <div><dt>Derivada</dt><dd id="derivada"></dd></div>
+              <div><dt>Pendiente en el punto</dt><dd id="pendiente"></dd></div>
+              <div><dt>Recta tangente</dt><dd id="recta"></dd></div>
+              <div><dt>Longitud del tramo</dt><dd id="longitud"></dd></div>
+              <div><dt>Área encerrada por el contorno</dt><dd id="area"></dd></div>
+              <div id="filaError" hidden><dt>Error de ajuste (RMS)</dt><dd id="error"></dd></div>
+            </dl>
+          </div>
+          <div class="acciones"><button id="copiar" disabled>Copiar ecuación</button><button id="soltar" disabled>Soltar punto</button></div>
+        </div>
+      </aside>
+    </div>
+    <p id="estado" role="status" aria-live="polite"></p>
+    <div class="acciones"><button id="exportar" disabled>Exportar datos JSON</button><button id="guardar" disabled>Guardar vista PNG</button></div>
+  </main>
+  <script>
+    "use strict";
+    const obtener = id => document.getElementById(id);
+    const plano = obtener("plano"), lapiz = plano.getContext("2d");
+    const vista = { x: 0, y: 0, zoom: 1 };
+    let dibujo = null, seleccion = null, fijo = false, arrastre = null, carga = null;
+    let ancho = 1, alto = 1, densidad = 1;
+    let cursorPendiente = null, fotograma = null;
+    const numero = n => Math.abs(n) < 1e-10 ? "0" : String(Number(n.toPrecision(6))).replace("-", "−");
+
+    function informar(mensaje, error = false) {
+      obtener("estado").textContent = mensaje;
+      obtener("estado").dataset.error = error ? "si" : "no";
+    }
+
+    function escala() {
+      if (!dibujo) return 1;
+      return Math.min((ancho - 36) / dibujo.ancho, (alto - 36) / dibujo.alto) * vista.zoom;
+    }
+    function pantalla([x, y]) {
+      const s = escala();
+      return [ancho / 2 + (x - vista.x) * s, alto / 2 - (y - vista.y) * s];
+    }
+    function mundo([x, y]) {
+      const s = escala();
+      return [vista.x + (x - ancho / 2) / s, vista.y - (y - alto / 2) / s];
+    }
+    function raton(evento) {
+      const caja = plano.getBoundingClientRect();
+      return [evento.clientX - caja.left, evento.clientY - caja.top];
+    }
+
+    function rutaModelo(modelo) {
+      const ruta = new Path2D();
+      if (modelo.centro) {
+        const arco = new Path2D();
+        arco.arc(0, 0, 1, modelo.inicio, modelo.inicio + modelo.barrido, modelo.barrido < 0);
+        ruta.addPath(arco, new DOMMatrix([...modelo.coseno, ...modelo.seno, ...modelo.centro]));
+      } else {
+        const [inicio, ...resto] = modelo.controles;
+        ruta.moveTo(...inicio);
+        if (resto.length === 1) ruta.lineTo(...resto[0]);
+        if (resto.length === 2) ruta.quadraticCurveTo(...resto.flat());
+        if (resto.length === 3) ruta.bezierCurveTo(...resto.flat());
+      }
+      return ruta;
+    }
+
+    function evaluar(modelo, t) {
+      const punto = [], velocidad = [];
+      if (modelo.centro) {
+        const angulo = modelo.inicio + t * modelo.barrido, c = Math.cos(angulo), s = Math.sin(angulo);
+        for (let eje = 0; eje < 2; eje++) {
+          const u = modelo.coseno[eje], v = modelo.seno[eje];
+          punto.push(modelo.centro[eje] + u * c + v * s);
+          velocidad.push(modelo.barrido * (-u * s + v * c));
+        }
+      } else {
+        for (const coeficientes of modelo.coeficientes) {
+          let valor = 0, derivada = 0;
+          for (let i = coeficientes.length - 1; i >= 0; i--) {
+            derivada = derivada * t + valor;
+            valor = valor * t + coeficientes[i];
+          }
+          punto.push(valor);
+          velocidad.push(derivada);
+        }
+      }
+      return { punto, velocidad };
+    }
+
+    function trazar(x1, y1, x2, y2, color) {
+      lapiz.strokeStyle = color;
+      lapiz.beginPath();
+      lapiz.moveTo(x1, y1);
+      lapiz.lineTo(x2, y2);
+      lapiz.stroke();
+    }
+
+    function dibujarEjes() {
+      const s = escala(), deseado = 62 / s, base = 10 ** Math.floor(Math.log10(deseado));
+      const paso = [1, 2, 5, 10].find(n => n * base >= deseado) * base;
+      const [izquierda, arriba] = mundo([0, 0]), [derecha, abajo] = mundo([ancho, alto]);
+      const [ox, oy] = pantalla([0, 0]), grilla = obtener("cuadricula").checked;
+      lapiz.lineWidth = 1;
+      lapiz.fillStyle = "#9baab4";
+      lapiz.font = "11px Consolas, monospace";
+      for (let i = Math.ceil(izquierda / paso); i <= Math.floor(derecha / paso); i++) {
+        const x = pantalla([i * paso, 0])[0];
+        if (grilla && i) trazar(x, 0, x, alto, "#253039");
+        if (i && grilla) lapiz.fillText(numero(i * paso), x + 3, Math.max(13, Math.min(alto - 5, oy + 14)));
+      }
+      for (let i = Math.ceil(abajo / paso); i <= Math.floor(arriba / paso); i++) {
+        const y = pantalla([0, i * paso])[1];
+        if (grilla && i) trazar(0, y, ancho, y, "#253039");
+        if (i && grilla) lapiz.fillText(numero(i * paso), Math.max(4, Math.min(ancho - 32, ox + 5)), y - 3);
+      }
+      trazar(ox, 0, ox, alto, "#53626b");
+      trazar(0, oy, ancho, oy, "#53626b");
+      if (oy >= 0 && oy < alto) lapiz.fillText("x", ancho - 14, Math.max(12, oy - 5));
+      if (ox >= 0 && ox < ancho) lapiz.fillText("y", ox + 5, 12);
+    }
+
+    function dibujar() {
+      lapiz.setTransform(densidad, 0, 0, densidad, 0, 0);
+      lapiz.fillStyle = "#11161a";
+      lapiz.fillRect(0, 0, ancho, alto);
+      if (!dibujo) return;
+      const s = escala(), [ox, oy] = pantalla([0, 0]);
+      if (dibujo.imagen && obtener("original").checked) {
+        const [x, y] = pantalla([-dibujo.ancho / 2, dibujo.alto / 2]);
+        lapiz.globalAlpha = .36;
+        lapiz.drawImage(dibujo.imagen, x, y, dibujo.ancho * s, dibujo.alto * s);
+        lapiz.globalAlpha = 1;
+      }
+      dibujarEjes();
+      lapiz.save();
+      lapiz.translate(ox, oy);
+      lapiz.scale(s, -s);
+      lapiz.lineWidth = 1.8 / s;
+      lapiz.strokeStyle = "#d3dce2";
+      lapiz.lineCap = "round";
+      lapiz.lineJoin = "round";
+      lapiz.stroke(dibujo.ruta);
+      if (seleccion) {
+        lapiz.strokeStyle = "#22d3ee";
+        lapiz.lineWidth = 3 / s;
+        lapiz.stroke(dibujo.curvas[seleccion.indice].ruta);
+      }
+      lapiz.restore();
+      if (!seleccion) return;
+      const [x, y] = pantalla(seleccion.punto), [dx, dy] = seleccion.velocidad, norma = Math.hypot(dx, dy);
+      if (norma > 1e-12 && obtener("tangente").checked) {
+        const largo = 66 / norma;
+        lapiz.setLineDash([5, 4]);
+        trazar(x - dx * largo, y + dy * largo, x + dx * largo, y - dy * largo, "#f7b971");
+        lapiz.setLineDash([]);
+      }
+      lapiz.beginPath();
+      lapiz.arc(x, y, 4.5, 0, Math.PI * 2);
+      lapiz.fillStyle = "#22d3ee";
+      lapiz.fill();
+      lapiz.lineWidth = 1.5;
+      lapiz.strokeStyle = "#0d252a";
+      lapiz.stroke();
+    }
+
+    function parametroCercano(curva, x, y) {
+      const puntos = curva.muestras;
+      const pasos = puntos.length - 1;
+      let estimado = 0, minima = Infinity;
+      for (let i = 0; i < pasos; i++) {
+        const [ax, ay] = puntos[i], [bx, by] = puntos[i + 1];
+        const dx = bx - ax, dy = by - ay, norma = dx * dx + dy * dy;
+        const fraccion = norma ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / norma)) : 0;
+        const distancia = (x - ax - fraccion * dx) ** 2 + (y - ay - fraccion * dy) ** 2;
+        if (distancia < minima) {
+          minima = distancia;
+          estimado = (i + fraccion) / pasos;
+        }
+      }
+      if (pasos === 1) return estimado;
+      // Las muestras localizan el tramo. El punto final se calcula sobre la curva original.
+      function distancia(t) {
+        const [px, py] = evaluar(curva.modelo, t).punto;
+        return (x - px) ** 2 + (y - py) ** 2;
+      }
+      let a = Math.max(0, estimado - 1 / pasos), b = Math.min(1, estimado + 1 / pasos);
+      for (let i = 0; i < 19; i++) {
+        const tercio = (b - a) / 3;
+        if (distancia(a + tercio) < distancia(b - tercio)) b -= tercio;
+        else a += tercio;
+      }
+      return [a, (a + b) / 2, b].reduce((mejor, t) => distancia(t) < distancia(mejor) ? t : mejor, estimado);
+    }
+
+    function buscarTramo(posicion) {
+      if (!dibujo) return null;
+      const [x, y] = mundo(posicion), margen = 9 / escala();
+      let mejor = null, minima = margen * margen;
+      dibujo.curvas.forEach((curva, indice) => {
+        const [x0, y0, x1, y1] = curva.caja;
+        if (x < x0 - margen || x > x1 + margen || y < y0 - margen || y > y1 + margen) return;
+        const resultado = evaluar(curva.modelo, parametroCercano(curva, x, y));
+        const [px, py] = resultado.punto;
+        const distancia = (x - px) ** 2 + (y - py) ** 2;
+        if (distancia <= minima) {
+          minima = distancia;
+          mejor = { indice, ...resultado };
+        }
+      });
+      return mejor;
+    }
+
+    function tangenteEn(punto, velocidad) {
+      const [x, y] = punto;
+      const [dx, dy] = velocidad;
+      const norma = Math.hypot(dx, dy);
+      if (norma <= 1e-12) return { pendiente: "Indeterminada", recta: "Sin tangente determinada" };
+      if (Math.abs(dx) <= norma * 1e-8) return { pendiente: "Vertical", recta: "x = " + numero(x) };
+      const pendiente = dy / dx;
+      const ordenada = y - pendiente * x;
+      if (Math.abs(pendiente) < 1e-10) return { pendiente: "0", recta: "y = " + numero(y) };
+      let ecuacion = numero(pendiente) + "x";
+      if (Math.abs(pendiente - 1) < 1e-10) ecuacion = "x";
+      if (Math.abs(pendiente + 1) < 1e-10) ecuacion = "−x";
+      if (Math.abs(ordenada) >= 1e-10) ecuacion += (ordenada < 0 ? " − " : " + ") + numero(Math.abs(ordenada));
+      return { pendiente: numero(pendiente), recta: "y = " + ecuacion };
+    }
+
+    function mostrar(hallazgo, fijar = false, posicion = null) {
+      if (fotograma !== null) {
+        cancelAnimationFrame(fotograma);
+        fotograma = null;
+      }
+      const cambiaTramo = hallazgo?.indice !== seleccion?.indice;
+      seleccion = hallazgo;
+      fijo = Boolean(fijar && hallazgo);
+      obtener("ficha").hidden = !hallazgo;
+      obtener("soltar").disabled = !fijo;
+      obtener("copiar").disabled = !hallazgo;
+      obtener("selector").value = hallazgo ? String(hallazgo.indice) : "";
+      const globo = obtener("globo");
+      globo.hidden = true;
+      obtener("ayuda").hidden = Boolean(hallazgo);
+      if (hallazgo) {
+        const curva = dibujo.curvas[hallazgo.indice], [x, y] = hallazgo.punto;
+        const coords = "(" + numero(x) + ", " + numero(y) + ")";
+        const { pendiente, recta } = tangenteEn(hallazgo.punto, hallazgo.velocidad);
+        if (cambiaTramo) {
+          obtener("ecuacion").textContent = curva.ecuacion;
+          obtener("dominio").textContent = curva.dominio;
+          obtener("derivada").textContent = curva.derivada;
+          obtener("modelo").textContent = curva.tipo + " · " + (curva.error === null ? "Exacto (SVG)" : "Aproximación de píxeles");
+          obtener("longitud").textContent = numero(curva.longitud) + " u";
+          obtener("area").textContent = curva.area === null ? "Sin área asignada" : numero(curva.area) + " u²";
+          obtener("filaError").hidden = curva.error === null;
+          if (curva.error !== null) obtener("error").textContent = numero(curva.error) + " u";
+        }
+        obtener("coordenadas").textContent = coords;
+        obtener("pendiente").textContent = pendiente;
+        obtener("recta").textContent = recta;
+        if (posicion && !fijo) {
+          globo.textContent = curva.ecuacion + "\n" + coords;
+          globo.hidden = false;
+          globo.style.left = Math.max(2, Math.min(ancho - globo.offsetWidth - 3, posicion[0] + 13)) + "px";
+          globo.style.top = Math.max(2, Math.min(alto - globo.offsetHeight - 3, posicion[1] + 13)) + "px";
+        }
+      }
+      dibujar();
+    }
+
+    function seguirCursor(posicion) {
+      cursorPendiente = posicion;
+      if (fotograma !== null) return;
+      fotograma = requestAnimationFrame(() => {
+        fotograma = null;
+        const hallazgo = buscarTramo(cursorPendiente);
+        if (hallazgo || seleccion) mostrar(hallazgo, false, cursorPendiente);
+      });
+    }
+
+    async function leerRespuesta(respuesta) {
+      const datos = await respuesta.json();
+      if (!respuesta.ok) throw new Error(datos.error || "No se pudo procesar el archivo.");
+      return datos;
+    }
+
+    function mapaGris(original, limite) {
+      const original_x = original.width, original_y = original.height;
+      const factor = Math.min(1, limite / Math.max(original_x, original_y));
+      const imagen = document.createElement("canvas");
+      imagen.width = Math.max(1, Math.round(original_x * factor));
+      imagen.height = Math.max(1, Math.round(original_y * factor));
+      const contexto = imagen.getContext("2d", { willReadFrequently: true });
+      contexto.drawImage(original, 0, 0, imagen.width, imagen.height);
+      const rgba = contexto.getImageData(0, 0, imagen.width, imagen.height).data, grises = new Uint8Array(rgba.length / 4);
+      let luz = 0, peso = 0;
+      for (let i = 0; i < grises.length; i++) {
+        const p = i * 4, alfa = rgba[p + 3] / 255;
+        grises[i] = Math.round(.299 * rgba[p] + .587 * rgba[p + 1] + .114 * rgba[p + 2]);
+        luz += grises[i] * alfa;
+        peso += alfa;
+      }
+      const fondo = peso && luz / peso > 150 ? 0 : 255;
+      for (let i = 0; i < grises.length; i++) {
+        const alfa = rgba[i * 4 + 3] / 255;
+        grises[i] = Math.round(grises[i] * alfa + fondo * (1 - alfa));
+      }
+      return { grises, parametros: new URLSearchParams({ ancho: imagen.width, alto: imagen.height, original_x, original_y }) };
+    }
+
+    async function cargar(archivo = null) {
+      if (carga) carga.abort();
+      const turno = new AbortController();
+      carga = turno;
+      const signal = turno.signal, esEjemplo = !archivo;
+      let imagen = null;
+      informar("Analizando los contornos…");
+      try {
+        if (esEjemplo) {
+          const respuesta = await fetch("/ejemplos/oso.svg", { signal });
+          if (!respuesta.ok) throw new Error("No se pudo abrir el ejemplo.");
+          archivo = new File([await respuesta.blob()], "oso.svg", { type: "image/svg+xml" });
+        }
+        const extension = archivo.name.split(".").pop().toLowerCase();
+        let respuesta;
+        if (extension === "svg") {
+          respuesta = await fetch("/api/svg", { method: "POST", body: archivo, signal });
+        } else if (["jpg", "jpeg", "png"].includes(extension)) {
+          const configuracion = await leerRespuesta(await fetch("/api/configuracion", { signal }));
+          imagen = await createImageBitmap(archivo);
+          if (signal.aborted) return;
+          const mapa = mapaGris(imagen, configuracion.lado_maximo);
+          respuesta = await fetch("/api/mapa?" + mapa.parametros, { method: "POST", body: mapa.grises, signal });
+        } else throw new Error("Selecciona un archivo SVG, PNG o JPG.");
+        const datos = await leerRespuesta(respuesta);
+        if (signal.aborted) return;
+        const ruta = new Path2D(), selector = obtener("selector");
+        selector.replaceChildren(new Option("Seguir el cursor", ""));
+        datos.curvas.forEach((curva, i) => {
+          curva.ruta = rutaModelo(curva.modelo);
+          ruta.addPath(curva.ruta);
+          const xs = curva.muestras.map(p => p[0]), ys = curva.muestras.map(p => p[1]);
+          curva.caja = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+          selector.add(new Option((i + 1) + ". " + curva.tipo, String(i)));
+        });
+        dibujo?.imagen?.close();
+        dibujo = { ...datos, ruta, imagen, nombre: archivo.name };
+        imagen = null;
+        const cantidad = datos.curvas.length;
+        obtener("nombre").textContent = archivo.name + " · " + cantidad + (cantidad === 1 ? " tramo" : " tramos");
+        obtener("unidad").textContent = datos.unidad;
+        obtener("opcionOriginal").hidden = !dibujo.imagen;
+        obtener("exportar").disabled = false;
+        obtener("guardar").disabled = false;
+        Object.assign(vista, { x: 0, y: 0, zoom: 1 });
+        obtener("porcentaje").textContent = "100 %";
+        mostrar(null);
+        if (esEjemplo) mostrar(buscarTramo(pantalla([3, 3])));
+        informar(datos.avisos.join(" ") || "Pasa el cursor para inspeccionar. Clic para fijar, arrastrar para mover, rueda para acercar.");
+      } catch (error) {
+        if (!signal.aborted) informar(error.name === "InvalidStateError" ? "El navegador no pudo decodificar la imagen." : error.message, true);
+      } finally {
+        imagen?.close();
+        if (carga === turno) carga = null;
+      }
+    }
+
+    function cambiarZoom(factor, posicion = [ancho / 2, alto / 2]) {
+      if (!dibujo) return;
+      const antes = mundo(posicion);
+      vista.zoom = Math.min(16, Math.max(.2, vista.zoom * factor));
+      const despues = mundo(posicion);
+      vista.x += antes[0] - despues[0];
+      vista.y += antes[1] - despues[1];
+      obtener("porcentaje").textContent = Math.round(vista.zoom * 100) + " %";
+      if (fijo) dibujar(); else mostrar(buscarTramo(posicion), false, posicion);
+    }
+    plano.onwheel = e => {
+      e.preventDefault();
+      cambiarZoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, raton(e));
+    };
+    plano.onpointerdown = e => {
+      if (e.button !== 0 || !dibujo) return;
+      arrastre = { inicio: raton(e), x: vista.x, y: vista.y, movido: false };
+      plano.setPointerCapture(e.pointerId);
+    };
+    plano.onpointermove = e => {
+      const pos = raton(e);
+      if (arrastre) {
+        const dx = pos[0] - arrastre.inicio[0], dy = pos[1] - arrastre.inicio[1];
+        if (arrastre.movido || Math.hypot(dx, dy) > 4) {
+          arrastre.movido = true;
+          vista.x = arrastre.x - dx / escala();
+          vista.y = arrastre.y + dy / escala();
+          if (fijo) dibujar(); else mostrar(null);
+        }
+      } else if (!fijo) seguirCursor(pos);
+    };
+    plano.onpointerup = e => {
+      if (arrastre && !arrastre.movido) mostrar(buscarTramo(raton(e)), true);
+      arrastre = null;
+    };
+    plano.onpointercancel = () => {
+      arrastre = null;
+    };
+    plano.onpointerleave = () => {
+      if (!arrastre && !fijo) mostrar(null);
+    };
+    obtener("selector").onchange = e => {
+      if (e.target.value === "") {
+        mostrar(null);
+        return;
+      }
+      const indice = Number(e.target.value);
+      mostrar({ indice, ...evaluar(dibujo.curvas[indice].modelo, .5) }, true);
+    };
+    obtener("soltar").onclick = () => mostrar(null);
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") mostrar(null);
+    });
+    obtener("acercar").onclick = () => cambiarZoom(1.25);
+    obtener("alejar").onclick = () => cambiarZoom(1 / 1.25);
+    obtener("ajustar").onclick = () => {
+      Object.assign(vista, { x: 0, y: 0, zoom: 1 });
+      obtener("porcentaje").textContent = "100 %";
+      obtener("globo").hidden = true;
+      dibujar();
+    };
+    for (const id of ["cuadricula", "tangente", "original"]) obtener(id).onchange = dibujar;
+    obtener("abrir").onclick = () => obtener("archivo").click();
+    obtener("archivo").onchange = e => {
+      const archivo = e.target.files[0];
+      e.target.value = "";
+      if (archivo) cargar(archivo);
+    };
+    obtener("ejemplo").onclick = () => cargar();
+    obtener("copiar").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(obtener("ecuacion").textContent);
+        informar("Ecuación copiada.");
+      }
+      catch {
+        informar("Selecciona la ecuación en el inspector y pulsa Ctrl+C.");
+      }
+    };
+
+    function descargar(contenido, extension) {
+      const enlace = document.createElement("a");
+      enlace.href = URL.createObjectURL(contenido);
+      enlace.download = dibujo.nombre.replace(/\.[^.]+$/, "") + "-vecalc." + extension;
+      enlace.click();
+      setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+    }
+    obtener("exportar").onclick = () => {
+      const curvas = dibujo.curvas.map(({ ruta, muestras, caja, ...datos }) => datos);
+      const datos = { archivo: dibujo.nombre, unidad: dibujo.unidad, ancho: dibujo.ancho, alto: dibujo.alto, avisos: dibujo.avisos, curvas };
+      descargar(new Blob([JSON.stringify(datos, null, 2)], { type: "application/json" }), "json");
+    };
+    obtener("guardar").onclick = () => plano.toBlob(imagen => {
+      if (imagen) descargar(imagen, "png");
+    });
+    new ResizeObserver(() => {
+      ancho = Math.max(40, plano.clientWidth);
+      alto = Math.max(40, plano.clientHeight);
+      densidad = window.devicePixelRatio || 1;
+      plano.width = Math.round(ancho * densidad);
+      plano.height = Math.round(alto * densidad);
+      dibujar();
+    }).observe(plano);
+    if (location.protocol === "file:") {
+      informar("Inicia VeCalc con «py servidor.py» y abre http://127.0.0.1:8765 en tu navegador.");
+    } else {
+      cargar();
+    }
+  </script>
+</body>
+</html>
