@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+
+# Pruebas locales
+pruebas/
+tests/
+.pytest_cache/
+
+# Documentación local
+*.md
+!/README.md
+
+# Copia local del historial
+/VeCalc-main.bundle
